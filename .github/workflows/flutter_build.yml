@@ -28,7 +28,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.35.2'
+          flutter-version: '3.50.2'
           channel: 'stable'
           cache: true
 
@@ -51,8 +51,8 @@ jobs:
             ${{ runner.os }}-gradle-
       # Use 'pub upgrade' instead of 'pub get' to fetch latest plugin versions
       # This is needed to resolve v1/v2 Android embedding issues (e.g., path_provider_android)
-      - name: Upgrade Flutter dependencies
-        run: flutter pub upgrade # Changed from 'flutter pub get'
+      - name: Get Flutter dependencies
+        run: flutter pub get # Changed from 'flutter pub upgrade'
 
       # NOTE: Analyze and test steps removed.
 
@@ -78,7 +78,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.35.2'
+          flutter-version: '3.50.2'
           channel: 'stable'
           cache: true
 
