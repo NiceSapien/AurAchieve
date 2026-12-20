@@ -358,7 +358,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           backgroundColor: scheme.primaryContainer,
                           foregroundImage: _user != null && username != null
                               ? NetworkAvifImage(
-                                  '${AppConfig.appwriteEndpoint}/storage/buckets/${AppConfig.profileBucketId}/files/$username/view?project=${AppConfig.appwriteProjectId}',
+                                  AppConfig.avatarUrl(username),
                                 )
                               : null,
                           onForegroundImageError:

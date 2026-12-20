@@ -318,6 +318,8 @@ class _AuthCheckState extends State<AuthCheck> {
   Future<void> _checkLoginStatusAndFetchToken() async {
     try {
       final user = await widget.account.get();
+      // Silently refresh server storage config (e.g. switch to Backblaze B2 when enabled).
+      AppConfig.fetchLatestAppwriteConfig(client: widget.account.client);
       try {
         final jwt = await widget.account.createJWT();
         await _storage.write(key: 'jwt_token', value: jwt.jwt);
@@ -531,11 +533,18 @@ class _AuraOnboardingState extends State<AuraOnboarding> {
                     final String? autoMemoryLanesBucket =
                         data['memoryLanesBucketId'];
                     final String? autoProfileBucket = data['profileBucketId'];
+                    final String? autoStorageProvider =
+                        data['storageProvider'] as String?;
+                    final String? autoMediaBaseUrl =
+                        data['mediaBaseUrl'] as String?;
+                    final bool usesB2 =
+                        autoStorageProvider?.toLowerCase() == 'b2';
 
                     if (autoEndpoint != null && autoProject != null) {
-                      // 1. Enforce bucket IDs for custom (self-hosted) instances
+                      // 1. Enforce bucket IDs for custom (self-hosted) Appwrite-storage instances
                       final bool isCustomUrl = url != AppConfig.defaultBaseUrl;
-                      if (isCustomUrl &&
+                      if (!usesB2 &&
+                          isCustomUrl &&
                           (autoMemoryLanesBucket == null ||
                               autoMemoryLanesBucket.isEmpty ||
                               autoProfileBucket == null ||
@@ -548,74 +557,76 @@ class _AuraOnboardingState extends State<AuraOnboarding> {
                         return;
                       }
 
-                      // 2. Validate Appwrite configuration & bucket existence
-                      final testClient = appwrite.Client();
-                      testClient
-                          .setEndpoint(autoEndpoint)
-                          .setProject(autoProject)
-                          .setSelfSigned(status: true);
-                      final testStorage = appwrite.Storage(testClient);
+                      // 2. Validate Appwrite configuration & (when not using B2) bucket existence
+                      if (!usesB2) {
+                        final testClient = appwrite.Client();
+                        testClient
+                            .setEndpoint(autoEndpoint)
+                            .setProject(autoProject)
+                            .setSelfSigned(status: true);
+                        final testStorage = appwrite.Storage(testClient);
 
-                      final profileBucket = autoProfileBucket ??
-                          AppConfig.defaultProfileBucketId;
-                      final memoryBucket = autoMemoryLanesBucket ??
-                          AppConfig.defaultMemoryLanesBucketId;
+                        final profileBucket = autoProfileBucket ??
+                            AppConfig.defaultProfileBucketId;
+                        final memoryBucket = autoMemoryLanesBucket ??
+                            AppConfig.defaultMemoryLanesBucketId;
 
-                      // Validate profile bucket
-                      try {
-                        await testStorage.getFile(
-                          bucketId: profileBucket,
-                          fileId: 'nonexistent_test_file_id',
-                        );
-                      } on appwrite.AppwriteException catch (e) {
-                        if (e.type == 'project_not_found' ||
-                            e.type == 'project_unknown') {
+                        // Validate profile bucket
+                        try {
+                          await testStorage.getFile(
+                            bucketId: profileBucket,
+                            fileId: 'nonexistent_test_file_id',
+                          );
+                        } on appwrite.AppwriteException catch (e) {
+                          if (e.type == 'project_not_found' ||
+                              e.type == 'project_unknown') {
+                            setState(() {
+                              errorText =
+                                  'Appwrite Project ID is incorrect or not found.';
+                              isLoading = false;
+                            });
+                            return;
+                          }
+                          if (e.type == 'storage_bucket_not_found') {
+                            setState(() {
+                              errorText =
+                                  'Profile picture storage bucket ($profileBucket) was not found. Please check your Appwrite configuration.';
+                              isLoading = false;
+                            });
+                            return;
+                          }
+                        } catch (e) {
                           setState(() {
                             errorText =
-                                'Appwrite Project ID is incorrect or not found.';
+                                'Could not connect to Appwrite endpoint: $e';
                             isLoading = false;
                           });
                           return;
                         }
-                        if (e.type == 'storage_bucket_not_found') {
-                          setState(() {
-                            errorText =
-                                'Profile picture storage bucket ($profileBucket) was not found. Please check your Appwrite configuration.';
-                            isLoading = false;
-                          });
-                          return;
-                        }
-                      } catch (e) {
-                        setState(() {
-                          errorText =
-                              'Could not connect to Appwrite endpoint: $e';
-                          isLoading = false;
-                        });
-                        return;
-                      }
 
-                      // Validate memory lanes bucket
-                      try {
-                        await testStorage.getFile(
-                          bucketId: memoryBucket,
-                          fileId: 'nonexistent_test_file_id',
-                        );
-                      } on appwrite.AppwriteException catch (e) {
-                        if (e.type == 'storage_bucket_not_found') {
+                        // Validate memory lanes bucket
+                        try {
+                          await testStorage.getFile(
+                            bucketId: memoryBucket,
+                            fileId: 'nonexistent_test_file_id',
+                          );
+                        } on appwrite.AppwriteException catch (e) {
+                          if (e.type == 'storage_bucket_not_found') {
+                            setState(() {
+                              errorText =
+                                  'Memory lanes storage bucket ($memoryBucket) was not found. Please check your Appwrite configuration.';
+                              isLoading = false;
+                            });
+                            return;
+                          }
+                        } catch (e) {
                           setState(() {
                             errorText =
-                                'Memory lanes storage bucket ($memoryBucket) was not found. Please check your Appwrite configuration.';
+                                'Could not connect to Appwrite endpoint: $e';
                             isLoading = false;
                           });
                           return;
                         }
-                      } catch (e) {
-                        setState(() {
-                          errorText =
-                              'Could not connect to Appwrite endpoint: $e';
-                          isLoading = false;
-                        });
-                        return;
                       }
 
                       AppConfig.setBaseUrl(url);
@@ -624,6 +635,10 @@ class _AuraOnboardingState extends State<AuraOnboarding> {
                         autoProject,
                         memoryLanesBucket: autoMemoryLanesBucket,
                         profileBucket: autoProfileBucket,
+                      );
+                      AppConfig.setStorageConfig(
+                        provider: autoStorageProvider,
+                        mediaUrl: autoMediaBaseUrl,
                       );
                       await AppConfig.saveToPrefs();
 

@@ -30,6 +30,23 @@ class AppConfig {
   static const String defaultMemoryLanesBucketId = '69538a24001337545e6b';
   static String memoryLanesBucketId = defaultMemoryLanesBucketId;
 
+  static const String defaultStorageProvider = 'appwrite';
+  static String storageProvider = defaultStorageProvider;
+
+  static String? mediaBaseUrl;
+
+  static bool get useB2Storage => storageProvider.toLowerCase() == 'b2';
+
+  static String avatarUrl(String username, {int? cacheBust}) {
+    final encoded = Uri.encodeComponent(username);
+    if (useB2Storage) {
+      final suffix = cacheBust != null ? '?v=$cacheBust' : '';
+      return '$baseUrl/api/storage/avatar/$encoded$suffix';
+    }
+    final suffix = cacheBust != null ? '&v=$cacheBust' : '';
+    return '$appwriteEndpoint/storage/buckets/$profileBucketId/files/$encoded/view?project=$appwriteProjectId$suffix';
+  }
+
   static void setBaseUrl(String newUrl) {
     if (newUrl.isNotEmpty &&
         (newUrl.startsWith('http://') || newUrl.startsWith('https://'))) {
@@ -56,11 +73,29 @@ class AppConfig {
             : defaultMemoryLanesBucketId;
   }
 
+  static void setStorageConfig({
+    String? provider,
+    String? mediaUrl,
+  }) {
+    if (provider != null && provider.isNotEmpty) {
+      storageProvider = provider.toLowerCase();
+    }
+    if (mediaUrl != null && mediaUrl.isNotEmpty) {
+      mediaBaseUrl = mediaUrl.endsWith('/')
+          ? mediaUrl.substring(0, mediaUrl.length - 1)
+          : mediaUrl;
+    } else if (mediaUrl == null || mediaUrl.isEmpty) {
+      mediaBaseUrl = null;
+    }
+  }
+
   static const String _prefKey = 'api_base_url';
   static const String _prefKeyAppwriteEndpoint = 'appwrite_endpoint';
   static const String _prefKeyAppwriteProject = 'appwrite_project_id';
   static const String _prefKeyProfileBucket = 'profile_bucket_id';
   static const String _prefKeyMemoryLanesBucket = 'memory_lanes_bucket_id';
+  static const String _prefKeyStorageProvider = 'storage_provider';
+  static const String _prefKeyMediaBaseUrl = 'media_base_url';
 
   static void resetToDefault() {
     baseUrl = defaultBaseUrl;
@@ -68,6 +103,8 @@ class AppConfig {
     appwriteProjectId = defaultAppwriteProjectId;
     profileBucketId = defaultProfileBucketId;
     memoryLanesBucketId = defaultMemoryLanesBucketId;
+    storageProvider = defaultStorageProvider;
+    mediaBaseUrl = null;
   }
 
   static Future<bool> fetchLatestAppwriteConfig({
@@ -92,6 +129,8 @@ class AppConfig {
         final String? autoMemoryLanesBucket =
             data['memoryLanesBucketId'] as String?;
         final String? autoProfileBucket = data['profileBucketId'] as String?;
+        final String? autoStorageProvider = data['storageProvider'] as String?;
+        final String? autoMediaBaseUrl = data['mediaBaseUrl'] as String?;
 
         if (autoEndpoint != null &&
             autoEndpoint.isNotEmpty &&
@@ -102,6 +141,10 @@ class AppConfig {
             autoProject,
             memoryLanesBucket: autoMemoryLanesBucket,
             profileBucket: autoProfileBucket,
+          );
+          setStorageConfig(
+            provider: autoStorageProvider,
+            mediaUrl: autoMediaBaseUrl,
           );
           await saveToPrefs();
           client?.setEndpoint(appwriteEndpoint).setProject(appwriteProjectId);
@@ -150,6 +193,16 @@ class AppConfig {
     } else {
       memoryLanesBucketId = defaultMemoryLanesBucketId;
     }
+
+    final savedProvider = prefs.getString(_prefKeyStorageProvider);
+    storageProvider = (savedProvider != null && savedProvider.isNotEmpty)
+        ? savedProvider
+        : defaultStorageProvider;
+
+    final savedMediaUrl = prefs.getString(_prefKeyMediaBaseUrl);
+    mediaBaseUrl = (savedMediaUrl != null && savedMediaUrl.isNotEmpty)
+        ? savedMediaUrl
+        : null;
   }
 
   static Future<void> saveToPrefs() async {
@@ -159,6 +212,12 @@ class AppConfig {
     await prefs.setString(_prefKeyAppwriteProject, appwriteProjectId);
     await prefs.setString(_prefKeyProfileBucket, profileBucketId);
     await prefs.setString(_prefKeyMemoryLanesBucket, memoryLanesBucketId);
+    await prefs.setString(_prefKeyStorageProvider, storageProvider);
+    if (mediaBaseUrl != null && mediaBaseUrl!.isNotEmpty) {
+      await prefs.setString(_prefKeyMediaBaseUrl, mediaBaseUrl!);
+    } else {
+      await prefs.remove(_prefKeyMediaBaseUrl);
+    }
   }
 }
 
@@ -302,8 +361,121 @@ class ApiService {
     return reservedUsernames.contains(username.toLowerCase());
   }
 
+  String _guessContentType(String fileId) {
+    final lower = fileId.toLowerCase();
+    if (lower.endsWith('.avif')) return 'image/avif';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.gif')) return 'image/gif';
+    if (lower.endsWith('.mp4') || lower.endsWith('.m4v') || lower.endsWith('.hevc')) {
+      return 'video/mp4';
+    }
+    if (lower.endsWith('.mov')) return 'video/quicktime';
+    if (lower.endsWith('.webm')) return 'video/webm';
+    if (lower.endsWith('.ogg') || lower.endsWith('.opus')) return 'audio/ogg';
+    if (lower.endsWith('.m4a') || lower.endsWith('.aac')) return 'audio/aac';
+    if (lower.endsWith('.mp3')) return 'audio/mpeg';
+    if (lower.endsWith('.wav')) return 'audio/wav';
+    return 'application/octet-stream';
+  }
+
+  Future<String> _uploadFileToB2(
+    File file,
+    String fileId, {
+    required String kind,
+    String? contentType,
+  }) async {
+    final resolvedType = contentType ?? _guessContentType(fileId);
+    final urlRes = await _performRequest(
+      'POST',
+      '/api/storage/upload-url',
+      body: jsonEncode({
+        'kind': kind,
+        'fileId': fileId,
+        'contentType': resolvedType,
+      }),
+    );
+    if (urlRes.statusCode != 200) {
+      throw Exception('Failed to get upload URL: ${urlRes.body}');
+    }
+    final data = jsonDecode(urlRes.body) as Map<String, dynamic>;
+    final uploadUrl = data['uploadUrl'] as String?;
+    final returnedFileId = data['fileId'] as String? ?? fileId;
+    if (uploadUrl == null || uploadUrl.isEmpty) {
+      throw Exception('Invalid upload URL response from server.');
+    }
+
+    final fileLength = await file.length();
+    final request = http.StreamedRequest('PUT', Uri.parse(uploadUrl));
+    request.contentLength = fileLength;
+    request.headers['Content-Type'] =
+        (data['contentType'] as String?) ?? resolvedType;
+
+    final responseFuture = request.send();
+    await for (final chunk in file.openRead()) {
+      request.sink.add(chunk);
+    }
+    await request.sink.close();
+
+    final streamedResponse = await responseFuture;
+    if (streamedResponse.statusCode < 200 ||
+        streamedResponse.statusCode >= 300) {
+      final errBody = await streamedResponse.stream.bytesToString();
+      throw Exception(
+        'Direct upload failed (${streamedResponse.statusCode}): $errBody',
+      );
+    }
+    return returnedFileId;
+  }
+
+  Future<String> getMemoryFileUrl(String fileId) async {
+    if (!AppConfig.useB2Storage) {
+      return '${AppConfig.appwriteEndpoint}/storage/buckets/${AppConfig.memoryLanesBucketId}/files/$fileId/view?project=${AppConfig.appwriteProjectId}';
+    }
+    final encoded = Uri.encodeQueryComponent(fileId);
+    final response = await _performRequest(
+      'GET',
+      '/api/storage/file-url?kind=memory&fileId=$encoded',
+    );
+    if (response.statusCode != 200) {
+      throw Exception('Failed to get media URL: ${response.body}');
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final url = data['url'] as String?;
+    if (url == null || url.isEmpty) {
+      throw Exception('Server returned empty media URL.');
+    }
+    return url;
+  }
+
+  Future<Uint8List> downloadMemoryFileBytes(String fileId) async {
+    if (!AppConfig.useB2Storage) {
+      return await storage.getFileView(
+        bucketId: AppConfig.memoryLanesBucketId,
+        fileId: fileId,
+      );
+    }
+    final signedUrl = await getMemoryFileUrl(fileId);
+    final response = await http.get(Uri.parse(signedUrl));
+    if (response.statusCode != 200) {
+      throw Exception('Failed to download file (${response.statusCode})');
+    }
+    return response.bodyBytes;
+  }
+
   Future<void> uploadProfilePicture(File file, String username) async {
     try {
+      if (AppConfig.useB2Storage) {
+        await _uploadFileToB2(
+          file,
+          username,
+          kind: 'avatar',
+          contentType: 'image/avif',
+        );
+        return;
+      }
+
       try {
         await storage.deleteFile(
           bucketId: AppConfig.profileBucketId,
@@ -1085,6 +1257,10 @@ class ApiService {
     bool isPublic = false,
   }) async {
     try {
+      if (AppConfig.useB2Storage) {
+        return await _uploadFileToB2(file, fileId, kind: 'memory');
+      }
+
       List<String>? permissions;
       if (isPublic) {
         final user = await account.get();
@@ -1110,6 +1286,18 @@ class ApiService {
 
   Future<void> deleteFile(String fileId) async {
     try {
+      if (AppConfig.useB2Storage) {
+        final response = await _performRequest(
+          'DELETE',
+          '/api/storage/file',
+          body: jsonEncode({'kind': 'memory', 'fileId': fileId}),
+        );
+        if (response.statusCode != 200 && response.statusCode != 404) {
+          throw Exception('Server returned ${response.statusCode}: ${response.body}');
+        }
+        return;
+      }
+
       await storage.deleteFile(
         bucketId: AppConfig.memoryLanesBucketId,
         fileId: fileId,

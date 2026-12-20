@@ -2870,21 +2870,25 @@ class _ExistingMediaPreviewState extends State<_ExistingMediaPreview> {
 
   Future<void> _initializeMedia() async {
     try {
-      final jwt = await widget.apiService.getJwtToken();
-      if (jwt != null && mounted) {
-        setState(() {
-          _headers = {
-            'X-Appwrite-Project': AppConfig.appwriteProjectId,
-            'X-Appwrite-JWT': jwt,
-          };
-        });
+      if (AppConfig.useB2Storage) {
+        _url = await widget.apiService.getMemoryFileUrl(widget.fileId);
+        _headers = {};
+      } else {
+        final jwt = await widget.apiService.getJwtToken();
+        if (jwt != null && mounted) {
+          setState(() {
+            _headers = {
+              'X-Appwrite-Project': AppConfig.appwriteProjectId,
+              'X-Appwrite-JWT': jwt,
+            };
+          });
+        }
       }
 
       if (_type == 'audio') {
         _audioPlayer = AudioPlayer();
-        final bytes = await widget.apiService.storage.getFileView(
-          bucketId: AppConfig.memoryLanesBucketId,
-          fileId: widget.fileId,
+        final bytes = await widget.apiService.downloadMemoryFileBytes(
+          widget.fileId,
         );
         final dir = await getTemporaryDirectory();
         _audioFile = File('${dir.path}/${widget.fileId}');

@@ -336,7 +336,8 @@ class _MemoryDetailPageState extends State<MemoryDetailPage> {
       body: NestedScrollView(
         headerSliverBuilder: (context, innerBoxIsScrolled) {
           return [
-            SliverAppBar.medium(
+            SliverAppBar(
+              pinned: true,
               backgroundColor: colorScheme.surface,
               surfaceTintColor: Colors.transparent,
               leading: IconButton(
@@ -346,15 +347,18 @@ class _MemoryDetailPageState extends State<MemoryDetailPage> {
                 ),
                 onPressed: () => Navigator.of(context).pop(),
               ),
-              title: Text(
-                name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.gabarito(
-                  fontWeight: FontWeight.bold,
-                  color: colorScheme.onSurface,
-                ),
-              ),
+              title: innerBoxIsScrolled
+                  ? Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.gabarito(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: colorScheme.onSurface,
+                      ),
+                    )
+                  : null,
               actions: [
                 if (isPublic)
                   Container(
@@ -547,10 +551,20 @@ class _MemoryDetailPageState extends State<MemoryDetailPage> {
           ];
         },
         body: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 48),
+          padding: const EdgeInsets.fromLTRB(24, 4, 24, 48),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Text(
+                name,
+                style: GoogleFonts.gabarito(
+                  fontSize: 28,
+                  height: 1.2,
+                  fontWeight: FontWeight.bold,
+                  color: colorScheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 14),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -978,7 +992,10 @@ class _MediaItemState extends State<_MediaItem> {
 
   Future<void> _initializeMedia() async {
     try {
-      if (widget.apiService != null) {
+      if (AppConfig.useB2Storage && widget.apiService != null) {
+        _url = await widget.apiService!.getMemoryFileUrl(widget.fileId);
+        _headers = {};
+      } else if (widget.apiService != null) {
         final jwt = await widget.apiService!.getJwtToken();
         if (jwt != null) {
           _headers = {
@@ -992,9 +1009,8 @@ class _MediaItemState extends State<_MediaItem> {
         const secureStorage = FlutterSecureStorage();
         final keyString = await secureStorage.read(key: 'memory_lanes_password');
         if (keyString != null && keyString.isNotEmpty) {
-          final bytes = await widget.apiService!.storage.getFileView(
-            bucketId: AppConfig.memoryLanesBucketId,
-            fileId: widget.fileId,
+          final bytes = await widget.apiService!.downloadMemoryFileBytes(
+            widget.fileId,
           );
           if (bytes.length > 16) {
             List<int>? decrypted;
@@ -1083,9 +1099,8 @@ class _MediaItemState extends State<_MediaItem> {
         if (_isEncrypted && _decryptedFile != null) {
           _audioFile = _decryptedFile;
         } else if (widget.apiService != null) {
-          final bytes = await widget.apiService!.storage.getFileView(
-            bucketId: AppConfig.memoryLanesBucketId,
-            fileId: widget.fileId,
+          final bytes = await widget.apiService!.downloadMemoryFileBytes(
+            widget.fileId,
           );
           final dir = await getTemporaryDirectory();
           _audioFile = File('${dir.path}/${widget.fileId}');
