@@ -35,6 +35,20 @@ subprojects {
     }
 }
 
+subprojects {
+    if (name == "flutter_avif_android") {
+        // flutter_avif_android 3.1.0 ships identical FlutterAvifPlugin.java and
+        // FlutterAvifPlugin.kt files; AGP 9's built-in Kotlin compiles both.
+        tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+            exclude("**/FlutterAvifPlugin.kt")
+        }
+        // flutter_avif_android 3.1.0 pins compileSdk 31, below AndroidX requirements (34+).
+        afterEvaluate {
+            extensions.findByType(com.android.build.gradle.LibraryExtension::class.java)?.compileSdk = 36
+        }
+    }
+}
+
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }
