@@ -56,7 +56,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="appwrite-callback-6800a2680008a268a6a3" />
+                <data android:scheme="appwrite-callback-6b1f90e2001ab6647686" />
             </intent-filter>
         </activity>
         <activity

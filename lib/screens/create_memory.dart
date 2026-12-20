@@ -20,6 +20,8 @@ import 'package:uuid/uuid.dart';
 import '../api_service.dart';
 import '../utils/draft_utils.dart';
 import '../utils/crypto_utils.dart';
+import '../utils/video_compression.dart';
+import '../widgets/video_compression_dialog.dart';
 import 'package:http/http.dart' as http;
 
 class CreateMemoryPage extends StatefulWidget {
@@ -393,25 +395,52 @@ class _CreateMemoryPageState extends State<CreateMemoryPage> {
   Future<void> _pickVideo() async {
     final picker = ImagePicker();
     final picked = await picker.pickVideo(source: ImageSource.gallery);
-    if (picked != null) {
-      setState(() => _isProcessingAttachment = true);
-      try {
-        final file = File(picked.path);
-        final dir = await getTemporaryDirectory();
-        final tempFile = File(
-          '${dir.path}/${DateTime.now().millisecondsSinceEpoch}.hevc',
-        );
-        await file.copy(tempFile.path);
-        setState(() {
-          _mediaFiles.add(tempFile);
-          _mediaTypes.add('video');
-        });
-      } catch (e) {
-        _showError('Failed to copy video: $e');
-      } finally {
+    if (picked == null) return;
+
+    setState(() => _isProcessingAttachment = true);
+    try {
+      final file = File(picked.path);
+      final fileSize = await file.length();
+
+      if (fileSize > kMaxVideoSizeBytes) {
         if (mounted) {
           setState(() => _isProcessingAttachment = false);
         }
+        if (!mounted) return;
+        final compressedFile = await showVideoTooBigAndCompressFlow(
+          context,
+          file,
+          originalSizeBytes: fileSize,
+        );
+        if (compressedFile != null && mounted) {
+          setState(() {
+            _mediaFiles.add(compressedFile);
+            _mediaTypes.add('video');
+            _hasUnsavedChanges = true;
+          });
+        }
+        return;
+      }
+
+      final dir = await getTemporaryDirectory();
+      final rawExt = picked.path.contains('.')
+          ? picked.path.split('.').last.toLowerCase()
+          : '';
+      final ext = RegExp(r'^[a-z0-9]{1,5}$').hasMatch(rawExt) ? rawExt : 'mp4';
+      final tempFile = File(
+        '${dir.path}/${DateTime.now().millisecondsSinceEpoch}.$ext',
+      );
+      await file.copy(tempFile.path);
+      setState(() {
+        _mediaFiles.add(tempFile);
+        _mediaTypes.add('video');
+        _hasUnsavedChanges = true;
+      });
+    } catch (e) {
+      _showError('Failed to copy video: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _isProcessingAttachment = false);
       }
     }
   }

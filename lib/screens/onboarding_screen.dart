@@ -3,6 +3,7 @@ import 'package:appwrite/appwrite.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../widgets/dynamic_color_svg.dart';
+import '../api_service.dart';
 import '../home.dart';
 
 class AuraOnboarding extends StatefulWidget {
@@ -61,13 +62,14 @@ class _AuraOnboardingState extends State<AuraOnboarding> {
   Future<void> register() async {
     setState(() => isBusy = true);
     try {
+      await AppConfig.fetchLatestAppwriteConfig(client: widget.account.client);
       await widget.account.create(
         userId: ID.unique(),
         email: emailController.text.trim(),
         password: passwordController.text,
         name: nameController.text.trim(),
       );
-      await login();
+      await login(refreshConfig: false);
     } catch (e) {
       showError(
         'Registration failed: ${e.toString().replaceAll('AppwriteException: ', '')}',
@@ -76,14 +78,19 @@ class _AuraOnboardingState extends State<AuraOnboarding> {
     }
   }
 
-  Future<void> login() async {
-    if (!mounted) {
+  Future<void> login({bool refreshConfig = true}) async {
+    if (mounted) {
       setState(() => isBusy = true);
     } else {
       isBusy = true;
     }
 
     try {
+      if (refreshConfig) {
+        await AppConfig.fetchLatestAppwriteConfig(
+          client: widget.account.client,
+        );
+      }
       await widget.account.createEmailPasswordSession(
         email: emailController.text.trim(),
         password: passwordController.text,

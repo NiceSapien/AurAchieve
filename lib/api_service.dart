@@ -18,16 +18,16 @@ class AppConfig {
   static String baseUrl = defaultBaseUrl;
 
   static const String defaultAppwriteEndpoint =
-      'https://fra.cloud.appwrite.io/v1';
+      'https://sgp.cloud.appwrite.io/v1';
   static String appwriteEndpoint = defaultAppwriteEndpoint;
 
-  static const String defaultAppwriteProjectId = '6800a2680008a268a6a3';
+  static const String defaultAppwriteProjectId = '6b1f90e2001ab6647686';
   static String appwriteProjectId = defaultAppwriteProjectId;
 
   static const String defaultProfileBucketId = '69538a24001337545e6b';
   static String profileBucketId = defaultProfileBucketId;
 
-  static const String defaultMemoryLanesBucketId = '6957d8c0001c106bf6cf';
+  static const String defaultMemoryLanesBucketId = '69538a24001337545e6b';
   static String memoryLanesBucketId = defaultMemoryLanesBucketId;
 
   static void setBaseUrl(String newUrl) {
@@ -68,6 +68,50 @@ class AppConfig {
     appwriteProjectId = defaultAppwriteProjectId;
     profileBucketId = defaultProfileBucketId;
     memoryLanesBucketId = defaultMemoryLanesBucketId;
+  }
+
+  static Future<bool> fetchLatestAppwriteConfig({
+    Client? client,
+    String? endpointUrl,
+  }) async {
+    final targetUrl = endpointUrl ?? baseUrl;
+    if (targetUrl.isEmpty ||
+        !(targetUrl.startsWith('http://') || targetUrl.startsWith('https://'))) {
+      return false;
+    }
+
+    try {
+      final response = await http
+          .get(Uri.parse(targetUrl))
+          .timeout(const Duration(seconds: 6));
+
+      if (response.statusCode == 200) {
+        final Map<String, dynamic> data = jsonDecode(response.body);
+        final String? autoEndpoint = data['appwriteEndpoint'] as String?;
+        final String? autoProject = data['appwriteProjectId'] as String?;
+        final String? autoMemoryLanesBucket =
+            data['memoryLanesBucketId'] as String?;
+        final String? autoProfileBucket = data['profileBucketId'] as String?;
+
+        if (autoEndpoint != null &&
+            autoEndpoint.isNotEmpty &&
+            autoProject != null &&
+            autoProject.isNotEmpty) {
+          setAppwriteConfig(
+            autoEndpoint,
+            autoProject,
+            memoryLanesBucket: autoMemoryLanesBucket,
+            profileBucket: autoProfileBucket,
+          );
+          await saveToPrefs();
+          client?.setEndpoint(appwriteEndpoint).setProject(appwriteProjectId);
+          return true;
+        }
+      }
+    } catch (e) {
+      debugPrint('Failed to fetch latest Appwrite config: $e');
+    }
+    return false;
   }
 
   static Future<void> loadFromPrefs() async {

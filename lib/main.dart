@@ -332,6 +332,9 @@ class _AuthCheckState extends State<AuthCheck> {
     } catch (e) {
       await _storage.delete(key: 'jwt_token');
       AppConfig.resetToDefault();
+      widget.account.client
+          .setEndpoint(AppConfig.appwriteEndpoint)
+          .setProject(AppConfig.appwriteProjectId);
       setState(() {
         isLoading = false;
         loggedInUser = null;
@@ -783,6 +786,7 @@ class _AuraOnboardingState extends State<AuraOnboarding> {
     if (!mounted) return;
     setState(() => isBusy = true);
     try {
+      await AppConfig.fetchLatestAppwriteConfig(client: widget.account.client);
       await widget.account.create(
         userId: appwrite.ID.unique(),
         email: emailController.text.trim(),
@@ -816,6 +820,7 @@ class _AuraOnboardingState extends State<AuraOnboarding> {
     if (!mounted) return;
     setState(() => isBusy = true);
     try {
+      await AppConfig.fetchLatestAppwriteConfig(client: widget.account.client);
       await widget.account.createEmailPasswordSession(
         email: emailController.text.trim(),
         password: passwordController.text,
@@ -835,6 +840,7 @@ class _AuraOnboardingState extends State<AuraOnboarding> {
     if (!mounted) return;
     setState(() => isBusy = true);
     try {
+      await AppConfig.fetchLatestAppwriteConfig(client: widget.account.client);
       await widget.account.createOAuth2Session(
         provider: enums.OAuthProvider.google,
       );
